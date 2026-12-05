@@ -1,179 +1,235 @@
-import streamlit as st
 import pandas as pd
-from pathlib import Path
 import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import linear_kernel
 
-# Project paths
-BASE_DIR = Path(__file__).resolve().parent.parent
+st.set_page_config(page_title="Netflix Catalog Analytics", page_icon="🎬", layout="wide")
 
-DATA_PATH = BASE_DIR / "dataset" / "netflix_cleaned.csv"
+RED, DEEP, INK, PANEL, MUTED = "#E50914", "#8c0710", "#0b0b0c", "#161617", "#8a8a8f"
+SHADES = [RED, "#b20710", "#f5f5f1", "#5c5c60", "#2e2e31"]
 
-# Page configuration
-st.set_page_config(
-    page_title="Netflix Business Insights",
-    page_icon="🎬",
-    layout="wide"
-)
+# ---------- styling ----------
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700&display=swap');
+html, body, [class*="css"], .stMarkdown, p, label { font-family: 'DM Sans', sans-serif; }
+h1, h2, h3, .display { font-family: 'Bebas Neue', sans-serif !important; letter-spacing: .04em; font-weight: 400 !important; }
+.block-container { padding: 2rem 3rem 4rem; max-width: 1500px; }
+header[data-testid="stHeader"] { background: transparent; }
+[data-testid="stSidebar"] { border-right: 1px solid #242427; }
 
-# Load dataset
+.hero { padding: 2.2rem 2.4rem; border-radius: 6px; margin-bottom: 1.6rem;
+  background: radial-gradient(120% 140% at 0% 0%, rgba(229,9,20,.35) 0%, rgba(11,11,12,0) 55%), #121213;
+  border: 1px solid #242427; }
+.hero .brand { font-family:'Bebas Neue'; color:#E50914; font-size:2.4rem; letter-spacing:.12em; line-height:1; }
+.hero h1 { font-size: 3.4rem; margin: .3rem 0 .2rem; line-height: 1; }
+.hero p { color:#a5a5aa; margin:0; max-width: 60ch; }
+
+/* KPI tiles styled like a ticket stub */
+.kpi { background:#161617; border:1px solid #242427; border-left:4px solid #E50914;
+  padding: 1rem 1.2rem; border-radius: 4px; }
+.kpi .v { font-family:'Bebas Neue'; font-size:2.6rem; line-height:1; color:#fff; }
+.kpi .l { color:#8a8a8f; font-size:.85rem; margin-top:.2rem; }
+
+.section { font-family:'Bebas Neue'; font-size:1.6rem; letter-spacing:.06em; margin: 1.6rem 0 .2rem; }
+.section small { font-family:'DM Sans'; font-size:.85rem; color:#8a8a8f; letter-spacing:0; margin-left:.6rem; }
+div[data-testid="stPlotlyChart"] { background:#161617; border:1px solid #242427; border-radius:4px; padding:.4rem; }
+.rec { background:#161617; border:1px solid #242427; border-radius:4px; padding:1rem 1.2rem; margin-bottom:.8rem; }
+.rec .t { font-family:'Bebas Neue'; font-size:1.6rem; letter-spacing:.04em; line-height:1.1; }
+.rec .m { color:#8a8a8f; font-size:.85rem; margin:.15rem 0 .5rem; }
+.rec .d { color:#c9c9cd; font-size:.92rem; max-width:80ch; }
+.rec .score { float:right; font-family:'Bebas Neue'; font-size:1.8rem; color:#E50914; }
+.bar { height:3px; background:#242427; margin-top:.7rem; } .bar > div { height:3px; background:#E50914; }
+.stTabs [data-baseweb="tab"] { font-family:'Bebas Neue'; font-size:1.2rem; letter-spacing:.06em; }
+</style>
+""", unsafe_allow_html=True)
+
+# ---------- data ----------
 @st.cache_data
-def load_data():
-    df = pd.read_csv(DATA_PATH)
-    df['date_added'] = pd.to_datetime(df['date_added'])
+def load():
+    df = pd.read_csv("netflix_cleaned.csv")
+    df["date_added"] = pd.to_datetime(df["date_added"].str.strip(), errors="coerce")
+    df["year_added"] = df["date_added"].dt.year
+    df["country"] = df["country"].fillna("Unknown")
+    df["rating"] = df["rating"].fillna("Not rated")
+    df["minutes"] = pd.to_numeric(df["duration"].where(df["type"] == "Movie").str.extract(r"(\d+)")[0], errors="coerce")
+    df["seasons"] = pd.to_numeric(df["duration"].where(df["type"] == "TV Show").str.extract(r"(\d+)")[0], errors="coerce")
     return df
 
-df = load_data()
+try:
+    df = load()
+except FileNotFoundError:
+    st.error("Put `netflix_titles.csv` in the same folder as app.py (the Kaggle 'Netflix Movies and TV Shows' file).")
+    st.stop()
 
-# Dashboard title
-st.title("🎬 Netflix Business Insights Dashboard")
-st.markdown(
-    "Explore Netflix content distribution, trends and business insights."
-)
+@st.cache_resource
+def build_models(_df):
+    d = _df.copy()
+    # Columns the cleaned CSV may not have are created empty, so nothing crashes
+    for col in ["type", "director", "country", "listed_in", "release_year", "rating", "description", "cast"]:
+        if col not in d.columns:
+            d[col] = ""
+        d[col] = d[col].fillna("").astype(str).str.lower().str.strip()
 
-st.divider()
+    # Task 3 notebook model: same features and settings as 01_recommendation_system.ipynb
+    base = d["type"] + " " + d["director"] + " " + d["country"] + " " + d["listed_in"] + " " + d["release_year"] + " " + d["rating"]
+    m_base = TfidfVectorizer(stop_words="english").fit_transform(base)
 
-# Sidebar filters
-st.sidebar.header("Dashboard Filters")
+    # Enhanced model: adds plot description and top cast, and weights genres more heavily
+    cast = d["cast"].apply(lambda c: " ".join(x.strip().replace(" ", "_") for x in c.split(",")[:4]))
+    rich = (d["listed_in"].str.replace(",", " ") + " ") * 3 + d["description"] + " " + cast + " " + base
+    m_rich = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=2, sublinear_tf=True).fit_transform(rich)
+    models = {"Task 3 model": m_base}
+    if (d["description"] != "").any() or (d["cast"] != "").any():
+        models["Enhanced (plot + cast)"] = m_rich
+    return models
 
-content_types = st.sidebar.multiselect(
-    "Select Content Type",
-    options=df['type'].dropna().unique(),
-    default=df['type'].dropna().unique()
-)
+MODELS = build_models(df)
 
-min_year = int(df['release_year'].min())
-max_year = int(df['release_year'].max())
+def recommend(idx, n=8, same_type=True, min_year=None, model="Task 3 model"):
+    M = MODELS[model]
+    # TF-IDF rows are L2-normalised, so this equals cosine_similarity but only computes one row
+    sims = linear_kernel(M[idx], M).ravel()
+    out = df.assign(score=sims).drop(index=idx)
+    if same_type: out = out[out["type"] == df.loc[idx, "type"]]
+    if min_year: out = out[out["release_year"] >= min_year]
+    return out.nlargest(n, "score")
 
-selected_years = st.sidebar.slider(
-    "Select Release Year Range",
-    min_value=min_year,
-    max_value=max_year,
-    value=(min_year, max_year)
-)
+def style(fig, h=360, legend=False):
+    fig.update_layout(height=h, paper_bgcolor=PANEL, plot_bgcolor=PANEL, showlegend=legend,
+        font=dict(family="DM Sans", color="#d7d7da"), margin=dict(l=16, r=16, t=16, b=16),
+        xaxis=dict(gridcolor="#242427", zeroline=False), yaxis=dict(gridcolor="#242427", zeroline=False),
+        legend=dict(orientation="h", y=1.08, x=0))
+    return fig
 
-# Apply filters
-filtered_df = df[
-    (df['type'].isin(content_types)) &
-    (df['release_year'].between(
-        selected_years[0],
-        selected_years[1]
-    ))
-]
+# ---------- sidebar ----------
+with st.sidebar:
+    st.markdown("<div class='display' style='font-size:1.8rem;color:#E50914'>FILTERS</div>", unsafe_allow_html=True)
+    types = st.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
+    yr_min, yr_max = int(df["release_year"].min()), int(df["release_year"].max())
+    years = st.slider("Release year", yr_min, yr_max, (1990, yr_max))
+    ratings = st.multiselect("Rating", sorted(df["rating"].unique()))
+    countries = st.multiselect("Country", sorted({c.strip() for s in df["country"] for c in s.split(",") if c.strip()}))
 
-# KPI calculations
-total_content = len(filtered_df)
+f = df[df["type"].isin(types) & df["release_year"].between(*years)]
+if ratings: f = f[f["rating"].isin(ratings)]
+if countries:
+    f = f[f["country"].apply(lambda s: bool({c.strip() for c in s.split(",")} & set(countries)))]
 
-total_movies = len(
-    filtered_df[filtered_df['type'] == 'Movie']
-)
+if f.empty:
+    st.warning("No titles match these filters. Widen the release-year range or remove a filter in the sidebar.")
+    st.stop()
 
-total_shows = len(
-    filtered_df[filtered_df['type'] == 'TV Show']
-)
+# ---------- hero ----------
+st.markdown("""
+<div class="hero">
+  <div class="brand">NETFLIX</div>
+  <h1>Catalog Analytics</h1>
+  <p>What Netflix adds, where it comes from, and how the library has changed over time.</p>
+</div>""", unsafe_allow_html=True)
 
-total_countries = filtered_df['country'].dropna().nunique()
+# ---------- KPIs ----------
+n_movies = (f["type"] == "Movie").sum(); n_tv = (f["type"] == "TV Show").sum()
+n_countries = len({c.strip() for s in f["country"] for c in s.split(",") if c.strip() != "Unknown"})
+k = st.columns(5)
+kpis = [(f"{len(f):,}", "Titles"), (f"{n_movies:,}", "Movies"), (f"{n_tv:,}", "TV shows"),
+        (f"{n_countries}", "Countries"), (f"{f['minutes'].median():.0f} min" if n_movies else "–", "Median movie length")]
+for col, (v, l) in zip(k, kpis):
+    col.markdown(f"<div class='kpi'><div class='v'>{v}</div><div class='l'>{l}</div></div>", unsafe_allow_html=True)
 
-# KPI cards
-st.subheader("Netflix Catalogue Overview")
+# ---------- growth + split ----------
+st.markdown("<div class='section'>Library growth<small>Titles added per year, by type</small></div>", unsafe_allow_html=True)
+c1, c2 = st.columns([2.2, 1])
+g = f.dropna(subset=["year_added"]).groupby(["year_added", "type"]).size().reset_index(name="n")
+fig = px.area(g, x="year_added", y="n", color="type", color_discrete_sequence=[RED, "#f5f5f1"])
+fig.update_traces(line_width=2)
+c1.plotly_chart(style(fig, legend=True), use_container_width=True)
 
-col1, col2, col3, col4 = st.columns(4)
+split = f["type"].value_counts()
+fig = go.Figure(go.Pie(labels=split.index, values=split.values, hole=.68, marker=dict(colors=[RED, "#2e2e31"]),
+                       textinfo="percent", sort=False))
+fig.add_annotation(text=f"<b>{len(f):,}</b><br>titles", showarrow=False, font=dict(size=18))
+c2.plotly_chart(style(fig), use_container_width=True)
 
-col1.metric("Total Content", f"{total_content:,}")
-col2.metric("Movies", f"{total_movies:,}")
-col3.metric("TV Shows", f"{total_shows:,}")
-col4.metric("Country Entries", f"{total_countries:,}")
+# ---------- genres + countries ----------
+st.markdown("<div class='section'>Where it comes from<small>Genres and countries</small></div>", unsafe_allow_html=True)
+c1, c2 = st.columns(2)
+genres = (f["listed_in"].dropna().str.split(",").explode().str.strip().value_counts().head(12).iloc[::-1]
+          .rename_axis("genre").reset_index(name="titles"))
+fig = px.bar(genres, x="titles", y="genre", orientation="h", color="titles",
+             color_continuous_scale=[DEEP, RED, "#ff4d55"])
+fig.update_layout(coloraxis_showscale=False)
+c1.plotly_chart(style(fig, 420), use_container_width=True)
 
-st.success("Dashboard data loaded successfully!")
+cn = f[f["country"] != "Unknown"]["country"].str.split(",").explode().str.strip()
+cn = cn[cn != ""].value_counts().head(10).rename_axis("country").reset_index(name="titles")
+fig = px.choropleth(cn, locations="country", locationmode="country names", color="titles",
+                    color_continuous_scale=["#2a0a0c", RED])
+fig.update_geos(bgcolor=PANEL, showframe=False, showcoastlines=False, landcolor="#1f1f21", projection_type="natural earth")
+fig.update_layout(coloraxis_showscale=False)
+c2.plotly_chart(style(fig, 420), use_container_width=True)
 
+# ---------- deep dive ----------
+st.markdown("<div class='section'>Deep dive</div>", unsafe_allow_html=True)
+t1, t2, t3, t4, t5 = st.tabs(["Ratings", "Movie length", "Release vs. added", "Browse titles", "Recommend"])
 
-st.divider()
-st.header("Content Distribution Analysis")
+with t1:
+    r = f.groupby(["rating", "type"]).size().reset_index(name="n")
+    order = f["rating"].value_counts().index
+    fig = px.bar(r, x="rating", y="n", color="type", barmode="stack", category_orders={"rating": list(order)},
+                 color_discrete_sequence=[RED, "#f5f5f1"])
+    st.plotly_chart(style(fig, legend=True), use_container_width=True)
 
-# Split countries and count them
-country_data = (
-    filtered_df.dropna(subset=['country'])
-    .assign(country=lambda x: x['country'].str.split(','))
-    .explode('country')
-)
+with t2:
+    m = f.dropna(subset=["minutes"])
+    m = m[m["minutes"] < 250]
+    fig = px.histogram(m, x="minutes", nbins=40, color_discrete_sequence=[RED])
+    fig.add_vline(x=m["minutes"].median(), line_dash="dot", line_color="#f5f5f1",
+                  annotation_text=f"median {m['minutes'].median():.0f} min", annotation_font_color="#f5f5f1")
+    st.plotly_chart(style(fig), use_container_width=True)
 
-country_data['country'] = country_data['country'].str.strip()
+with t3:
+    h = f.dropna(subset=["year_added"])
+    fig = px.density_heatmap(h, x="release_year", y="year_added", nbinsx=40,
+                             color_continuous_scale=["#0b0b0c", DEEP, RED, "#ffd6d8"])
+    fig.update_layout(coloraxis_showscale=False)
+    st.caption("Bright cells = many titles. Bright cells far above the diagonal are older titles Netflix added later.")
+    st.plotly_chart(style(fig, 400), use_container_width=True)
 
-top_countries = (
-    country_data['country']
-    .value_counts()
-    .head(10)
-    .reset_index()
-)
+with t4:
+    q = st.text_input("Search title, cast or director")
+    view = f
+    if q:
+        cols = [c for c in ["title", "cast", "director"] if c in f.columns]
+        mask = f[cols].fillna("").apply(lambda c: c.astype(str).str.contains(q, case=False, regex=False)).any(axis=1)
+        view = f[mask]
+    st.dataframe(view[["title", "type", "release_year", "rating", "country", "listed_in", "duration"]].head(500),
+                 use_container_width=True, hide_index=True, height=420)
 
-top_countries.columns = ['Country', 'Titles']
-
-# Split genres and count them
-genre_data = (
-    filtered_df.assign(genre=filtered_df['listed_in'].str.split(','))
-    .explode('genre')
-)
-
-genre_data['genre'] = genre_data['genre'].str.strip()
-
-top_genres = (
-    genre_data['genre']
-    .value_counts()
-    .head(10)
-    .reset_index()
-)
-
-top_genres.columns = ['Genre', 'Titles']
-
-# Two-column chart layout
-col1, col2 = st.columns(2)
-
-with col1:
-    st.subheader("Top 10 Countries")
-
-    fig_country = px.bar(
-        top_countries,
-        x='Titles',
-        y='Country',
-        orientation='h',
-        title="Country-wise Content"
-    )
-
-    fig_country.update_layout(yaxis={'categoryorder': 'total ascending'})
-
-    st.plotly_chart(fig_country, use_container_width=True)
-
-with col2:
-    st.subheader("Top 10 Genres")
-
-    fig_genre = px.bar(
-        top_genres,
-        x='Titles',
-        y='Genre',
-        orientation='h',
-        title="Genre-wise Content"
-    )
-
-    fig_genre.update_layout(yaxis={'categoryorder': 'total ascending'})
-
-    st.plotly_chart(fig_genre, use_container_width=True)
-
-# Yearly content trend
-st.subheader("Yearly Content Addition Trend")
-
-trend_data = (
-    filtered_df.dropna(subset=['date_added'])
-    .assign(year_added=lambda x: x['date_added'].dt.year)
-    .groupby('year_added')
-    .size()
-    .reset_index(name='Titles Added')
-)
-
-fig_trend = px.line(
-    trend_data,
-    x='year_added',
-    y='Titles Added',
-    markers=True,
-    title="Netflix Content Addition Over the Years"
-)
-
-st.plotly_chart(fig_trend, use_container_width=True)
+with t5:
+    st.markdown("Pick something you liked and get similar titles, ranked by shared genres, cast, director, country and plot keywords.")
+    a, b, c = st.columns([2.4, 1, 1])
+    pick = a.selectbox("A title you liked", sorted(df["title"].unique()), index=None, placeholder="Start typing a title...")
+    n = b.slider("How many", 3, 15, 8)
+    same = c.toggle("Same type only", value=True)
+    d1, d2 = st.columns([1.4, 1])
+    model = d1.radio("Model", list(MODELS), horizontal=True,
+                     help="Task 3 model = type, director, country, genre, year, rating (your notebook). Enhanced also uses plot text and cast.")
+    recent = d2.checkbox("Only titles released since 2010", value=False)
+    if pick:
+        idx = df.index[df["title"] == pick][0]
+        src = df.loc[idx]
+        st.markdown(f"<div class='section'>Because you liked {src['title']}<small>{src['type']} | {src['release_year']} | {src['listed_in']}</small></div>", unsafe_allow_html=True)
+        recs = recommend(idx, n, same, 2010 if recent else None, model)
+        for _, r in recs.iterrows():
+            pct = int(round(100 * r["score"]))
+            desc = r.get("description", "")
+            desc = desc if isinstance(desc, str) else ""
+            st.markdown(f"""<div class="rec"><span class="score">{pct}% similar</span>
+              <div class="t">{r['title']}</div>
+              <div class="m">{r['type']} | {r['release_year']} | {r['rating']} | {r['listed_in']}</div>
+              <div class="d">{desc}</div><div class="bar"><div style="width:{pct}%"></div></div></div>""", unsafe_allow_html=True)
+    else:
+        st.info("Choose a title above to see recommendations.")
