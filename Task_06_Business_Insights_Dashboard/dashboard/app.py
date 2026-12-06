@@ -109,7 +109,7 @@ with st.sidebar:
     st.markdown("<div class='display' style='font-size:1.8rem;color:#E50914'>FILTERS</div>", unsafe_allow_html=True)
     types = st.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
     yr_min, yr_max = int(df["release_year"].min()), int(df["release_year"].max())
-    years = st.slider("Release year", yr_min, yr_max, (1990, yr_max))
+    years = st.slider("Release year", yr_min, yr_max, (1925, yr_max))
     ratings = st.multiselect("Rating", sorted(df["rating"].unique()))
     countries = st.multiselect("Country", sorted({c.strip() for s in df["country"] for c in s.split(",") if c.strip()}))
 
@@ -166,8 +166,15 @@ c1.plotly_chart(style(fig, 420), use_container_width=True)
 cn = f[f["country"] != "Unknown"]["country"].str.split(",").explode().str.strip()
 cn = cn[cn != ""].value_counts().head(10).rename_axis("country").reset_index(name="titles")
 fig = px.choropleth(cn, locations="country", locationmode="country names", color="titles",
-                    color_continuous_scale=["#2a0a0c", RED])
-fig.update_geos(bgcolor=PANEL, showframe=False, showcoastlines=False, landcolor="#1f1f21", projection_type="natural earth")
+                    color_continuous_scale=["#7a0d14", RED])
+fig.update_geos(
+    projection_type="natural earth", showframe=False, bgcolor="#0d0d0f",
+    showocean=True, oceancolor="#0d0d0f",
+    showland=True, landcolor="#2b2b2f",
+    showcountries=True, countrycolor="#4b4b51", countrywidth=0.6,
+    showcoastlines=True, coastlinecolor="#5a5a60", coastlinewidth=0.6,
+    showlakes=True, lakecolor="#0d0d0f",
+    lataxis_showgrid=True, lonaxis_showgrid=True, lataxis_gridcolor="#1c1c1f", lonaxis_gridcolor="#1c1c1f")
 fig.update_layout(coloraxis_showscale=False)
 c2.plotly_chart(style(fig, 420), use_container_width=True)
 
