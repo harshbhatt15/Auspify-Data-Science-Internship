@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -47,9 +49,24 @@ div[data-testid="stPlotlyChart"] { background:#161617; border:1px solid #242427;
 """, unsafe_allow_html=True)
 
 # ---------- data ----------
+def find_csv():
+    """Look for the dataset next to app.py and in nearby data folders (works locally and on Streamlit Cloud)."""
+    here = Path(__file__).resolve().parent
+    names = ["netflix_cleaned.csv"]
+    folders = [here, here / "data", here.parent, here.parent / "data", here.parent.parent / "data",
+               here.parent.parent / "Task_01_Data_Cleaning" / "data"]
+    for folder in folders:
+        for name in names:
+            if (folder / name).exists():
+                return folder / name
+    # last resort: any netflix csv anywhere under the project
+    for hit in here.parent.rglob("netflix_cleaned.csv"):
+        return hit
+    raise FileNotFoundError("netflix_cleaned.csv not found")
+
 @st.cache_data
 def load():
-    df = pd.read_csv("netflix_cleaned.csv")
+    df = pd.read_csv(find_csv())
     df["date_added"] = pd.to_datetime(df["date_added"].str.strip(), errors="coerce")
     df["year_added"] = df["date_added"].dt.year
     df["country"] = df["country"].fillna("Unknown")
@@ -61,7 +78,7 @@ def load():
 try:
     df = load()
 except FileNotFoundError:
-    st.error("Put `netflix_titles.csv` in the same folder as app.py (the Kaggle 'Netflix Movies and TV Shows' file).")
+    st.error("Could not find `netflix_cleaned.csv`. Commit it to your repo inside the dashboard folder (or a `data` folder next to it).")
     st.stop()
 
 @st.cache_resource
@@ -109,7 +126,7 @@ with st.sidebar:
     st.markdown("<div class='display' style='font-size:1.8rem;color:#E50914'>FILTERS</div>", unsafe_allow_html=True)
     types = st.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
     yr_min, yr_max = int(df["release_year"].min()), int(df["release_year"].max())
-    years = st.slider("Release year", yr_min, yr_max, (1925, yr_max))
+    years = st.slider("Release year", yr_min, yr_max, (1990, yr_max))
     ratings = st.multiselect("Rating", sorted(df["rating"].unique()))
     countries = st.multiselect("Country", sorted({c.strip() for s in df["country"] for c in s.split(",") if c.strip()}))
 
