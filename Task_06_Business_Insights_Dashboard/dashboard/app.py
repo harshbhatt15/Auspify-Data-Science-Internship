@@ -1,3 +1,4 @@
+import html
 from pathlib import Path
 
 import pandas as pd
@@ -45,6 +46,14 @@ div[data-testid="stPlotlyChart"] { background:#161617; border:1px solid #242427;
 .rec .score { float:right; font-family:'Bebas Neue'; font-size:1.8rem; color:#E50914; }
 .bar { height:3px; background:#242427; margin-top:.7rem; } .bar > div { height:3px; background:#E50914; }
 .stTabs [data-baseweb="tab"] { font-family:'Bebas Neue'; font-size:1.2rem; letter-spacing:.06em; }
+@media (max-width: 768px) {
+  .block-container { padding: 1rem 1rem 3rem; }
+  .hero { padding: 1.2rem; }
+  .hero h1 { font-size: 2.2rem; }
+  .hero .brand { font-size: 1.8rem; }
+  .kpi .v { font-size: 2rem; }
+  .rec .score { font-size: 1.3rem; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -81,7 +90,7 @@ except FileNotFoundError:
     st.error("Could not find `netflix_cleaned.csv`. Commit it to your repo inside the dashboard folder (or a `data` folder next to it).")
     st.stop()
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Building the recommendation model...")
 def build_models(_df):
     d = _df.copy()
     # Columns the cleaned CSV may not have are created empty, so nothing crashes
@@ -156,19 +165,22 @@ kpis = [(f"{len(f):,}", "Titles"), (f"{n_movies:,}", "Movies"), (f"{n_tv:,}", "T
 for col, (v, l) in zip(k, kpis):
     col.markdown(f"<div class='kpi'><div class='v'>{v}</div><div class='l'>{l}</div></div>", unsafe_allow_html=True)
 
+st.caption(f"Showing {len(f):,} of {len(df):,} titles. Change the filters in the sidebar to narrow it down.")
+
 # ---------- growth + split ----------
 st.markdown("<div class='section'>Library growth<small>Titles added per year, by type</small></div>", unsafe_allow_html=True)
 c1, c2 = st.columns([2.2, 1])
 g = f.dropna(subset=["year_added"]).groupby(["year_added", "type"]).size().reset_index(name="n")
-fig = px.area(g, x="year_added", y="n", color="type", color_discrete_sequence=[RED, "#f5f5f1"])
+fig = px.area(g, x="year_added", y="n", color="type", color_discrete_sequence=[RED, "#f5f5f1"],
+              labels={"year_added": "Year added to Netflix", "n": "Titles added", "type": "Type"})
 fig.update_traces(line_width=2)
-c1.plotly_chart(style(fig, legend=True), use_container_width=True)
+c1.plotly_chart(style(fig, legend=True), width="stretch")
 
 split = f["type"].value_counts()
-fig = go.Figure(go.Pie(labels=split.index, values=split.values, hole=.68, marker=dict(colors=[RED, "#2e2e31"]),
-                       textinfo="percent", sort=False))
+fig = go.Figure(go.Pie(labels=split.index, values=split.values, hole=.68, marker=dict(colors=[RED, "#4a4a50"]),
+                       textinfo="label+percent", textposition="outside", sort=False))
 fig.add_annotation(text=f"<b>{len(f):,}</b><br>titles", showarrow=False, font=dict(size=18))
-c2.plotly_chart(style(fig), use_container_width=True)
+c2.plotly_chart(style(fig), width="stretch")
 
 # ---------- genres + countries ----------
 st.markdown("<div class='section'>Where it comes from<small>Genres and countries</small></div>", unsafe_allow_html=True)
@@ -176,14 +188,14 @@ c1, c2 = st.columns(2)
 genres = (f["listed_in"].dropna().str.split(",").explode().str.strip().value_counts().head(12).iloc[::-1]
           .rename_axis("genre").reset_index(name="titles"))
 fig = px.bar(genres, x="titles", y="genre", orientation="h", color="titles",
-             color_continuous_scale=[DEEP, RED, "#ff4d55"])
+             color_continuous_scale=[DEEP, RED, "#ff4d55"], labels={"titles": "Number of titles", "genre": ""})
 fig.update_layout(coloraxis_showscale=False)
-c1.plotly_chart(style(fig, 420), use_container_width=True)
+c1.plotly_chart(style(fig, 420), width="stretch")
 
 cn = f[f["country"] != "Unknown"]["country"].str.split(",").explode().str.strip()
 cn = cn[cn != ""].value_counts().head(10).rename_axis("country").reset_index(name="titles")
-fig = px.choropleth(cn, locations="country", locationmode="country names", color="titles",
-                    color_continuous_scale=["#7a0d14", RED])
+fig = px.choropleth(cn, locations="country", locationmode="country names", color="titles", hover_name="country",
+                    color_continuous_scale=["#7a0d14", RED], labels={"titles": "Titles"})
 fig.update_geos(
     projection_type="natural earth", showframe=False, bgcolor="#0d0d0f",
     showocean=True, oceancolor="#0d0d0f",
@@ -193,7 +205,8 @@ fig.update_geos(
     showlakes=True, lakecolor="#0d0d0f",
     lataxis_showgrid=True, lonaxis_showgrid=True, lataxis_gridcolor="#1c1c1f", lonaxis_gridcolor="#1c1c1f")
 fig.update_layout(coloraxis_showscale=False)
-c2.plotly_chart(style(fig, 420), use_container_width=True)
+c2.plotly_chart(style(fig, 420), width="stretch")
+c2.caption("Top 10 countries by number of titles. Brighter red means more titles; hover a country for its count.")
 
 # ---------- deep dive ----------
 st.markdown("<div class='section'>Deep dive</div>", unsafe_allow_html=True)
@@ -203,24 +216,27 @@ with t1:
     r = f.groupby(["rating", "type"]).size().reset_index(name="n")
     order = f["rating"].value_counts().index
     fig = px.bar(r, x="rating", y="n", color="type", barmode="stack", category_orders={"rating": list(order)},
-                 color_discrete_sequence=[RED, "#f5f5f1"])
-    st.plotly_chart(style(fig, legend=True), use_container_width=True)
+                 color_discrete_sequence=[RED, "#f5f5f1"], labels={"rating": "Rating", "n": "Number of titles", "type": "Type"})
+    st.plotly_chart(style(fig, legend=True), width="stretch")
 
 with t2:
     m = f.dropna(subset=["minutes"])
     m = m[m["minutes"] < 250]
-    fig = px.histogram(m, x="minutes", nbins=40, color_discrete_sequence=[RED])
+    fig = px.histogram(m, x="minutes", nbins=40, color_discrete_sequence=[RED],
+                       labels={"minutes": "Movie length (minutes)"})
+    fig.update_yaxes(title_text="Number of movies")
     fig.add_vline(x=m["minutes"].median(), line_dash="dot", line_color="#f5f5f1",
                   annotation_text=f"median {m['minutes'].median():.0f} min", annotation_font_color="#f5f5f1")
-    st.plotly_chart(style(fig), use_container_width=True)
+    st.plotly_chart(style(fig), width="stretch")
 
 with t3:
     h = f.dropna(subset=["year_added"])
     fig = px.density_heatmap(h, x="release_year", y="year_added", nbinsx=40,
-                             color_continuous_scale=["#0b0b0c", DEEP, RED, "#ffd6d8"])
+                             color_continuous_scale=["#0b0b0c", DEEP, RED, "#ffd6d8"],
+                             labels={"release_year": "Release year", "year_added": "Year added to Netflix"})
     fig.update_layout(coloraxis_showscale=False)
     st.caption("Bright cells = many titles. Bright cells far above the diagonal are older titles Netflix added later.")
-    st.plotly_chart(style(fig, 400), use_container_width=True)
+    st.plotly_chart(style(fig, 400), width="stretch")
 
 with t4:
     q = st.text_input("Search title, cast or director")
@@ -230,7 +246,7 @@ with t4:
         mask = f[cols].fillna("").apply(lambda c: c.astype(str).str.contains(q, case=False, regex=False)).any(axis=1)
         view = f[mask]
     st.dataframe(view[["title", "type", "release_year", "rating", "country", "listed_in", "duration"]].head(500),
-                 use_container_width=True, hide_index=True, height=420)
+                 width="stretch", hide_index=True, height=420)
 
 with t5:
     st.markdown("Pick something you liked and get similar titles, ranked by shared genres, cast, director, country and plot keywords.")
@@ -245,15 +261,16 @@ with t5:
     if pick:
         idx = df.index[df["title"] == pick][0]
         src = df.loc[idx]
-        st.markdown(f"<div class='section'>Because you liked {src['title']}<small>{src['type']} | {src['release_year']} | {src['listed_in']}</small></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='section'>Because you liked {html.escape(str(src['title']))}<small>{html.escape(str(src['type']))} | {src['release_year']} | {html.escape(str(src['listed_in']))}</small></div>", unsafe_allow_html=True)
         recs = recommend(idx, n, same, 2010 if recent else None, model)
         for _, r in recs.iterrows():
             pct = int(round(100 * r["score"]))
             desc = r.get("description", "")
-            desc = desc if isinstance(desc, str) else ""
+            desc = html.escape(desc) if isinstance(desc, str) else ""
+            e = lambda v: html.escape(str(v))
             st.markdown(f"""<div class="rec"><span class="score">{pct}% similar</span>
-              <div class="t">{r['title']}</div>
-              <div class="m">{r['type']} | {r['release_year']} | {r['rating']} | {r['listed_in']}</div>
+              <div class="t">{e(r['title'])}</div>
+              <div class="m">{e(r['type'])} | {e(r['release_year'])} | {e(r['rating'])} | {e(r['listed_in'])}</div>
               <div class="d">{desc}</div><div class="bar"><div style="width:{pct}%"></div></div></div>""", unsafe_allow_html=True)
     else:
         st.info("Choose a title above to see recommendations.")
