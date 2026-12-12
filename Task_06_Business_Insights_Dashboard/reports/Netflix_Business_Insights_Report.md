@@ -132,8 +132,8 @@ and Root Mean Squared Error (RMSE).
 Linear Regression achieved the lowest MAE and RMSE
 among the three tested models.
 
-Therefore, Linear Regression was selected for integration
-into the dashboard.
+Therefore, Linear Regression was selected as the final model
+and saved in the models folder.
 
 ## 7. Interactive Dashboard
 
@@ -148,7 +148,7 @@ Dashboard Features:
 - Country-wise content visualization
 - Genre-wise content visualization
 - Yearly content addition trend
-- Future monthly content addition estimates
+- Similar-title recommendations
 
 The dashboard allows users to explore the catalogue
 through interactive filters and charts.
@@ -194,6 +194,5 @@ dashboard development.
 The final dashboard provides an accessible way to explore
 Netflix catalogue patterns and historical content trends.
 
-The project also demonstrates how machine learning
-predictions can be integrated into a business analytics
-dashboard.
+The project also demonstrates how regression models can be
+compared and saved for later use.

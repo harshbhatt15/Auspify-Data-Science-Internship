@@ -135,7 +135,7 @@ with st.sidebar:
     st.markdown("<div class='display' style='font-size:1.8rem;color:#E50914'>FILTERS</div>", unsafe_allow_html=True)
     types = st.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
     yr_min, yr_max = int(df["release_year"].min()), int(df["release_year"].max())
-    years = st.slider("Release year", yr_min, yr_max, (1925, yr_max))
+    years = st.slider("Release year", yr_min, yr_max, (1990, yr_max))
     ratings = st.multiselect("Rating", sorted(df["rating"].unique()))
     countries = st.multiselect("Country", sorted({c.strip() for s in df["country"] for c in s.split(",") if c.strip()}))
 
@@ -239,7 +239,7 @@ with t3:
     st.plotly_chart(style(fig, 400), width="stretch")
 
 with t4:
-    q = st.text_input("Search title, cast or director")
+    q = st.text_input("Search title or director")
     view = f
     if q:
         cols = [c for c in ["title", "cast", "director"] if c in f.columns]
@@ -249,14 +249,14 @@ with t4:
                  width="stretch", hide_index=True, height=420)
 
 with t5:
-    st.markdown("Pick something you liked and get similar titles, ranked by shared genres, cast, director, country and plot keywords.")
+    st.markdown("Pick something you liked and get similar titles, ranked by shared type, genres, director, country, release year and rating.")
     a, b, c = st.columns([2.4, 1, 1])
     pick = a.selectbox("A title you liked", sorted(df["title"].unique()), index=None, placeholder="Start typing a title...")
     n = b.slider("How many", 3, 15, 8)
     same = c.toggle("Same type only", value=True)
     d1, d2 = st.columns([1.4, 1])
     model = d1.radio("Model", list(MODELS), horizontal=True,
-                     help="Task 3 model = type, director, country, genre, year, rating (your notebook). Enhanced also uses plot text and cast.")
+                     help="Uses type, director, country, genre, release year and rating.")
     recent = d2.checkbox("Only titles released since 2010", value=False)
     if pick:
         idx = df.index[df["title"] == pick][0]
