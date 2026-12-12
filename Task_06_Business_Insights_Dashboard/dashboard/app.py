@@ -135,7 +135,7 @@ with st.sidebar:
     st.markdown("<div class='display' style='font-size:1.8rem;color:#E50914'>FILTERS</div>", unsafe_allow_html=True)
     types = st.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
     yr_min, yr_max = int(df["release_year"].min()), int(df["release_year"].max())
-    years = st.slider("Release year", yr_min, yr_max, (1990, yr_max))
+    years = st.slider("Release year", yr_min, yr_max, (1925, yr_max))
     ratings = st.multiselect("Rating", sorted(df["rating"].unique()))
     countries = st.multiselect("Country", sorted({c.strip() for s in df["country"] for c in s.split(",") if c.strip()}))
 
