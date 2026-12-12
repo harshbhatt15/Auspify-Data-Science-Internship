@@ -8,3 +8,9 @@ Data science projects built on the Netflix Movies and TV Shows dataset.
 | `Task_02_Netflix_Data_EDA` | Exploratory data analysis |
 | `Task_03_Recommendation_System` | Content-based recommendation system |
 | `Task_06_Business_Insights_Dashboard` | Business insights and Streamlit dashboard |
+
+
+## Links
+
+- GitHub repository: https://github.com/harshbhatt15/Auspify-Data-Science-Internship
+- Live dashboard: https://netflix-business-insights.streamlit.app/
